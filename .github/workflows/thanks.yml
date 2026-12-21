@@ -13,14 +13,25 @@ name: Thank contributors
 #      with 👍, so the person who filed the issue sees that it was
 #      fixed and who fixed it
 #
-# It needs no secrets beyond the workflow token, and it never checks
-# out the pull request's code — it only reads the event payload. That
-# matters for `pull_request_target`: the token can write to the
-# repository, so a checkout of untrusted code here would be a way in.
-# Nothing in this workflow runs the contributor's code.
+# The trigger is `pull_request`, not `pull_request_target`. GitHub
+# blocks `pull_request_target` in public repositories by default: the
+# workflow never starts a job, it fails with `startup_failure` and the
+# only fix is an explicit Actions policy on the repository. `pull_request`
+# fires on the same `closed` event and is enough here, because this
+# workflow needs no secrets and no checkout — only the ability to write
+# a comment and a reaction.
+#
+# The token: for a pull request from a branch in this repository the
+# permissions declared below are granted, so the comment is posted. For
+# a pull request from a fork, GitHub downgrades the token to read-only
+# and the comment cannot be posted; the script says so and carries on
+# rather than failing the contributor's check.
+#
+# It never checks out the pull request's code — it only reads the event
+# payload. Nothing in this workflow runs the contributor's code.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
 
 permissions:
@@ -65,16 +76,22 @@ jobs:
               }
             };
 
-            // 1 — the comment on the pull request.
-            await github.rest.issues.createComment({
-              owner, repo,
-              issue_number: pr.number,
-              body: [
-                `Thanks, @${author} — this is merged and it ships in the next release.`,
-                "",
-                "If something here needs changing later, say so and it gets fixed.",
-              ].join("\n"),
-            });
+            // 1 — the comment on the pull request. A pull request from
+            // a fork gets a read-only token, so this can be refused;
+            // that is reported and the run carries on.
+            try {
+              await github.rest.issues.createComment({
+                owner, repo,
+                issue_number: pr.number,
+                body: [
+                  `Thanks, @${author} — this is merged and it ships in the next release.`,
+                  "",
+                  "If something here needs changing later, say so and it gets fixed.",
+                ].join("\n"),
+              });
+            } catch (error) {
+              core.warning(`could not thank on #${pr.number}: ${error.message}`);
+            }
             await react(pr.number, "hooray");
 
             // 2 — the issues this pull request closed. Asked of the API
