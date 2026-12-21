@@ -347,9 +347,9 @@ On the 23 documents that carry a question set:
 
 | system | R@5 | R@10 | MRR | parse time | peak RSS |
 |---|---|---|---|---|---|
-| **trovell** | **0.762** | **0.821** | **0.598** | 69 s | **989 MB** |
-| docling | 0.691 | 0.729 | 0.543 | 468 s | 3099 MB |
-| unstructured | 0.621 | 0.684 | 0.486 | 170 s | 854 MB |
+| **trovell** | **0.762** | **0.821** | **0.598** | 69 s | **987 MB** |
+| docling | 0.691 | 0.729 | 0.543 | 473 s | 3107 MB |
+| unstructured | 0.621 | 0.684 | 0.486 | 163 s | 852 MB |
 
 *pdfplumber · balanced chunking · bge-large · dense retrieval
 fused with BM25 (RRF) · reranker off · 23 documents · 700 questions.*
@@ -362,8 +362,8 @@ embedder ran in a separate process and is in none of these numbers.*
 have not been human-reviewed, so these numbers are provisional until
 they are.*
 
-Every number above, what it was measured on, and the commands to
-re-run it are in [`latest_benchmarks.md`](latest_benchmarks.md).
+Every number above, what it was measured on, and how it was measured
+are in [`latest_benchmarks.md`](latest_benchmarks.md).
 
 The difference against Docling is inside the confidence interval; the
 separation is in cost — trovell parses the corpus in about a seventh of
@@ -382,12 +382,6 @@ for a fused result and `"cosine"` for a dense-only one.
 
 The 0.762 above is that configuration. The dense ranking alone scores
 **0.671 R@5** on the same corpus with the same embedding model.
-
-The harness, the corpus and the exact commands are published in the
-[`trovell-benchmarks`](https://github.com/yash-0503/trovell-benchmarks)
-repository, so the numbers can be reproduced. See
-`docs/benchmark/final_result.md` there for the intervals, the per-tier
-breakdown and the failure attribution.
 
 ---
 

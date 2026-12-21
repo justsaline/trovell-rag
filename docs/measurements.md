@@ -37,12 +37,12 @@ Measured on the same 23 documents the comparison below uses.
 |---|---|
 | Documents ingested | 23 of 23, 0 failed |
 | Chunks written | 1,102 |
-| Ingesting the corpus (parse + chunk + embed + store) | 160.9 s |
+| Ingesting the corpus (parse + chunk + embed + store) | 159.3 s |
 | Resident, serving search | 89 MB |
-| Peak, during the ingest | 1,284 MB |
-| Resident, after the ingest, in the same process | 795 MB |
-| Search p50 / p95 — retrieval only | 1 ms / 2 ms |
-| Search p50 / p95 — including the query embedding | 42 ms / 53 ms |
+| Peak, during the ingest | 1,244 MB |
+| Resident, after the ingest, in the same process | 791 MB |
+| Search p50 / p95 — retrieval only | 1 ms / 1 ms |
+| Search p50 / p95 — including the query embedding | 41 ms / 48 ms |
 
 Two search numbers, because they answer different questions. *Retrieval
 only* is what the vector store and the ranking cost — about a
@@ -50,7 +50,7 @@ millisecond. *End to end* is what a user waits for, and it is
 dominated by the round trip to the embedding endpoint — which is in
 Ollama's process, not ours.
 
-**What the 1,284 MB peak is.** The peak resident set of the ingest
+**What the 1,244 MB peak is.** The peak resident set of the ingest
 process itself, over those 23 documents, with RapidOCR loaded in that
 process. It is not comparable with the peak in the comparison table
 below: that one is each system's own parsing process over the same
@@ -59,7 +59,7 @@ corpus, and it is a different measurement of a different job.
 **Resident** is measured in a process that never ingested anything: a
 server that has just read a corpus holds that corpus in memory, and
 that is not the number a deployed server runs at. The same process
-after the ingest holds 795 MB, because the allocator does not give the
+after the ingest holds 791 MB, because the allocator does not give the
 memory back. A worker that ingests continuously should be recycled
 between batches.
 
@@ -79,9 +79,9 @@ model:
 
 | system | R@5 | 95% CI | parse | peak RSS |
 |---|---|---|---|---|
-| trovell | 0.762 | 0.675 – 0.843 | 69 s | 989 MB |
-| docling | 0.691 | 0.566 – 0.804 | 468 s | 3099 MB |
-| unstructured | 0.621 | 0.502 – 0.733 | 170 s | 854 MB |
+| trovell | 0.762 | 0.675 – 0.843 | 69 s | 987 MB |
+| docling | 0.691 | 0.566 – 0.804 | 473 s | 3107 MB |
+| unstructured | 0.621 | 0.502 – 0.733 | 163 s | 852 MB |
 
 **What the peak RSS is.** The peak resident set of each system's own
 parsing process, over the 23 documents of the benchmark corpus — the
@@ -97,18 +97,6 @@ until they are.
 Retrieval accuracy is on par with Docling: the difference is inside the
 noise band at this corpus size, and the report prints the interval
 rather than a number without one. The separation is in cost.
-
-These numbers come from the evaluation harness in the `trovell-benchmarks`
-repository, and so does everything behind them: the corpus, the
-questions, the scoring, and the commands to re-run it.
-
-```bash
-python -m eval_v2.compare --root eval_v2 --corpus-root . --split all \
-    --only-scored --chunkers native \
-    --retrieval hybrid,bm25_only,embeddings_only \
-    --bootstrap 1000 --top-k 10 --systems ours \
-    --out docs/benchmark/run_ours.json
-```
 
 The full record of the latest run — every number, what it was measured
 on, and the commands to reproduce it — is in

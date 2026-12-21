@@ -1,0 +1,114 @@
+name: Thank contributors
+
+# Say thank you when someone else's pull request is merged.
+#
+# A merge by the maintainer is not a contribution, so it gets no
+# comment. Only a pull request opened by somebody else does.
+#
+# The action:
+#
+#   1. comments on the merged pull request with a short thank-you
+#   2. reacts to the pull request with 🎉
+#   3. comments on the issue the pull request closed, and reacts to it
+#      with 👍, so the person who filed the issue sees that it was
+#      fixed and who fixed it
+#
+# It needs no secrets beyond the workflow token, and it never checks
+# out the pull request's code — it only reads the event payload. That
+# matters for `pull_request_target`: the token can write to the
+# repository, so a checkout of untrusted code here would be a way in.
+# Nothing in this workflow runs the contributor's code.
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: thanks-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  thank:
+    # Only a merged pull request, only one opened by somebody other than
+    # the maintainer, and not a bot's pull request.
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.user.login != 'yash-0503' &&
+      !contains(github.event.pull_request.user.login, '[bot]')
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Thank the contributor
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const author = pr.user.login;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            const react = async (number, content) => {
+              try {
+                await github.rest.reactions.createForIssue({
+                  owner, repo, issue_number: number, content,
+                });
+              } catch (error) {
+                // A reaction is decoration. If it fails, the comment
+                // still says what it needs to say.
+                core.info(`no reaction on #${number}: ${error.message}`);
+              }
+            };
+
+            // 1 — the comment on the pull request.
+            await github.rest.issues.createComment({
+              owner, repo,
+              issue_number: pr.number,
+              body: [
+                `Thanks, @${author} — this is merged and it ships in the next release.`,
+                "",
+                "If something here needs changing later, say so and it gets fixed.",
+              ].join("\n"),
+            });
+            await react(pr.number, "hooray");
+
+            // 2 — the issues this pull request closed. Asked of the API
+            // rather than read out of the body with a regex: the body
+            // mentions issues that this pull request does not close,
+            // and a thank-you on an unrelated issue is noise.
+            const result = await github.graphql(`
+              query($owner: String!, $repo: String!, $number: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequest(number: $number) {
+                    closingIssuesReferences(first: 10) {
+                      nodes { number }
+                    }
+                  }
+                }
+              }
+            `, { owner, repo, number: pr.number });
+
+            const nodes =
+              result.repository.pullRequest.closingIssuesReferences.nodes;
+
+            for (const issue of nodes) {
+              try {
+                await github.rest.issues.createComment({
+                  owner, repo,
+                  issue_number: issue.number,
+                  body: `⭐ Fixed by @${author} in #${pr.number}.`,
+                });
+                await react(issue.number, "+1");
+              } catch (error) {
+                // A closed issue may not accept a comment, and a
+                // fork's pull request may close an issue in another
+                // repository. Neither should fail the workflow: the
+                // comment on the pull request is the one that matters.
+                core.info(`could not thank on #${issue.number}: ${error.message}`);
+              }
+            }
