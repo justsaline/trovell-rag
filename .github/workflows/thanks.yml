@@ -13,25 +13,27 @@ name: Thank contributors
 #      with 👍, so the person who filed the issue sees that it was
 #      fixed and who fixed it
 #
-# The trigger is `pull_request`, not `pull_request_target`. GitHub
-# blocks `pull_request_target` in public repositories by default: the
-# workflow never starts a job, it fails with `startup_failure` and the
-# only fix is an explicit Actions policy on the repository. `pull_request`
-# fires on the same `closed` event and is enough here, because this
-# workflow needs no secrets and no checkout — only the ability to write
-# a comment and a reaction.
+# The trigger is `pull_request_target`, and it has to be. GitHub blocks
+# the `pull_request_target` event in public repositories by default: the
+# workflow never starts a job, it fails with `startup_failure`, and the
+# only way through it is an explicit Actions event policy on the
+# repository (Settings > Actions > Policies > Restrict events).
 #
-# The token: for a pull request from a branch in this repository the
-# permissions declared below are granted, so the comment is posted. For
-# a pull request from a fork, GitHub downgrades the token to read-only
-# and the comment cannot be posted; the script says so and carries on
-# rather than failing the contributor's check.
+# `pull_request` would run without a policy, but it is the wrong event
+# here. For a pull request from a fork — which is every external
+# contributor — GitHub gives `pull_request` a read-only GITHUB_TOKEN,
+# so the comment cannot be posted at all. `pull_request_target` runs in
+# the context of the base repository's default branch and gets a
+# write-capable token, which is what posting a comment needs.
 #
-# It never checks out the pull request's code — it only reads the event
-# payload. Nothing in this workflow runs the contributor's code.
+# The reason this is safe with that token: the workflow never checks out
+# the pull request's code and never runs any of it. It reads the event
+# payload and calls the API. The workflow file itself comes from the
+# default branch, not from the pull request, so a contributor cannot
+# change what runs here.
 
 on:
-  pull_request:
+  pull_request_target:
     types: [closed]
 
 permissions:
@@ -76,9 +78,9 @@ jobs:
               }
             };
 
-            // 1 — the comment on the pull request. A pull request from
-            // a fork gets a read-only token, so this can be refused;
-            // that is reported and the run carries on.
+            // 1 — the comment on the pull request. A closed pull
+            // request may not accept a comment; that is reported and
+            // the run carries on rather than failing.
             try {
               await github.rest.issues.createComment({
                 owner, repo,
