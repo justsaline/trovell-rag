@@ -86,7 +86,60 @@ next one. If you touch either, say which documents you checked it against.
 ## The benchmark
 
 The evaluation harness, the corpus and the results live in a separate
-repository, `trovell-benchmarks`, so that the numbers can be reproduced
-independently of the library. A change to the parser or the chunker
-invalidates the published numbers; say so in the pull request, and the
-harness has to be re-run before they are re-published.
+repository, so that the numbers can be reproduced independently of the
+library. A change to the parser or the chunker invalidates the published
+numbers; say so in the pull request, and the harness has to be re-run
+before they are re-published.
+
+The harness is not public. What is public is the corpus, the
+configuration and the intervals, and they are all in this repository:
+`latest_benchmarks.md` has every number, what it was measured on, and
+how it was measured, and `docs/benchmark/headline.json` and
+`docs/measurements.json` are the machine-readable versions the website
+fetches. If a number in the README disagrees with those two files, the
+files are right.
+
+## Versioning
+
+The version number is in two places, and both have to move together:
+`pyproject.toml`, which the build reads, and `trovell/__init__.py`,
+which the running package reports. `tests/test_version.py` checks that
+they agree, that the changelog has a section for the version, and that
+the README does not quote a different one. It fails on a release commit
+that bumped one and not the other.
+
+This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html),
+and it is still in `0.x`, which under SemVer means *initial development*:
+anything may change in any release. That is the honest description of a
+beta, and it is why a breaking change here does not need a major
+version.
+
+| From | To | When |
+|---|---|---|
+| 0.2.0 | 0.2.1 | A bug fix. No behaviour change, no new configuration. |
+| 0.2.0 | 0.3.0 | A new feature, a new environment variable, a new endpoint — **or any breaking change**. |
+| 0.x | 1.0.0 | Reserved for when the public interface is stable and you are willing to say so. Do not reach for 1.0.0 to feel finished. |
+| 0.3.0 | 0.3.0rc1 | A release candidate, when you want the version installed from PyPI before the README says `pip install trovell-rag` gets it. |
+
+A breaking change forces a minor bump even inside `0.x`. The rename
+from Atrium was one: `import atrium` became `import trovell`, the
+environment variables were renamed, and the console script moved.
+
+### Cutting a release
+
+```bash
+# 1. the version, in both places
+#    pyproject.toml and trovell/__init__.py
+
+# 2. the changelog: rename [Unreleased] to [x.y.0] and date it
+
+# 3. the tag — the release workflow fires on it and checks that the tag
+#    matches the version in pyproject.toml
+git tag v0.3.0 && git push origin v0.3.0
+```
+
+Step 3 is the only one that publishes anything. Until the tag is
+pushed, nothing has shipped, and the version in the tree is a promise
+rather than a release. The workflow also needs `PYPI_API_TOKEN` in the
+repository's secrets; without it the build succeeds and the upload
+fails, which leaves you needing a patch release to fix a release.

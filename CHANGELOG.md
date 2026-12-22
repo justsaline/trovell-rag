@@ -7,6 +7,213 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.2.0] — unreleased
+
+### Fixed — page numbers are no longer fabricated for non-PDF formats
+
+Page numbers were fabricated for every non-PDF format. The parser
+counted a document's headings and wrote the count into the page
+number, so a three-page document with ten headings reported "page 11",
+and a document with 10 001 headings was refused by
+`MAX_PAGES_PER_DOCUMENT` as a 10 001-page document. A page number is
+now reported only where the file carries a page boundary of its own —
+PDF pages, DOCX page breaks, PPTX slides, EPUB chapters. HTML, Markdown,
+XLSX, ODT, TXT, CSV and JSON report no page at all; their headings are
+numbered into a new `section_index` field, which is carried on the
+chunk, in the stored payload, and in the search response next to
+`page_number`.
+
+**This is a breaking change for anything that read `page_number` off a
+non-PDF chunk.** It is now `null` for those documents, where it used to
+carry a heading count. A corpus ingested before this change keeps its
+old numbers until it is re-ingested.
+
+### Fixed — the `context_rich` preset kept its section path
+
+The `context_rich` chunking preset stripped the section path from every
+searchable chunk. The preset re-chunks a parent's text to make its
+children, and that text carries no heading element, so the children
+were written with `section_path: []` and an embedding with no heading
+context — while the parents kept the correct path. Every hit from a
+`context_rich` corpus therefore reported an empty `section_path`, and
+the dense ranking lost exactly the signal the preset exists to add. A
+child now carries the path of the parent it was cut from, and its
+embedding carries the heading breadcrumb: on the 29-document benchmark
+corpus the share of `context_rich` chunks carrying a section path goes
+from 23% to 92%, and the share whose embedding carries a heading
+breadcrumb from 28% to 97%. A corpus ingested before this change keeps
+its empty paths until it is re-ingested.
+
+### Fixed — an unreachable embedder no longer fails the document
+
+The worker treated an infrastructure failure as a document failure. The
+embedder being down, or the vector store being unreachable, marked the
+document as failed — and the document was then not in the corpus. A
+document that failed for a reason that has nothing to do with the
+document is now retried and then reported as an infrastructure failure,
+with the reason attached, instead of being thrown away.
+
+### Fixed — the pgvector backend created no indexes at all
+
+Every search was a sequential scan over the whole table with a full
+sort, and every ingest deleted by scanning the whole table. It now
+builds an HNSW vector index (cosine), a partial one for the v1 child
+filter, and a `doc_id` index, all concurrently so the table stays
+readable while they are built.
+
+### Fixed — the pgvector backend read the stored vector dimension wrong
+
+It subtracted a 4-byte header pgvector does not add, so every startup
+against an existing corpus aborted with a dimension mismatch. A column
+declared as a bare `vector` — which takes any dimension — is now
+accepted as it is. The backend also says so, instead of failing, when
+the server's pgvector is too old for the vector index (0.5 or newer is
+needed).
+
+### Fixed — the live pgvector tests destroyed the corpus they ran against
+
+They dropped the `chunks` table in the server's own schema, which
+destroyed the corpus of any server the test suite was run against. They
+now work in a schema of their own.
+
+### Fixed — a re-ingest could leave the previous version of a document behind
+
+Two store backends had the wrong order. The Qdrant backend deleted the
+old points before writing the new ones, so an upsert that failed half
+way through left the document absent with nothing to recover from; it
+now writes first and deletes after, and the duplicate window that opens
+is bounded because the chunk ids are deterministic. The local store
+deleted chunks whose `ingest_run_id` was NULL with a plain inequality,
+which in SQL is NULL rather than true, so a row with no run id survived
+every re-ingest and stayed in the corpus for ever; the NULL case is now
+deleted too.
+
+### Fixed — a job could go from `complete` back to `running`
+
+`JobStore.update` wrote whatever status it was given. Nothing enforced
+`pending → running → complete | failed`, so an illegal transition was
+applied silently. The allowed transitions are now written down in one
+place and enforced.
+
+### Fixed — the sparse ranker could not read Chinese, Japanese or Korean
+
+Its tokenizer treated a run of Han characters as one token, so a query
+written in those scripts matched almost nothing. It now segments those
+scripts properly. The dense ranking was never affected.
+
+### Fixed — an unreadable upload failed with a traceback
+
+A DOCX, PPTX or XLSX file that could not be read returned a traceback
+and a 500. It now returns a 422 that names the file. A CSV with a field
+larger than the limit, and a PDF that is password-protected, are
+reported the same way rather than as an internal error.
+
+### Added — the ingest has a deadline
+
+A document that wedged the parser held the request open, and a
+concurrency slot with it, for as long as it liked. `/ingest` now
+answers with a 504 after `INGEST_TIMEOUT_SECONDS` (900 by default). A
+request that gives up does not take the slot with it.
+
+### Added — the upload is refused before it is downloaded
+
+The size of a request is now checked from its `Content-Length` header
+before the body is read, so an oversize upload is turned away without
+the server taking the bytes into memory first. The per-route cap is
+applied as the lower of the route's own limit and the global one.
+
+### Added — the OCR call is bounded
+
+An ONNX inference cannot be interrupted, so a pathological page held
+the calling thread for ever. The call now runs on a worker thread and
+the caller stops waiting once `OCR_TIMEOUT` (30 seconds by default)
+passes; the page is recorded as an OCR failure instead of hanging.
+
+### Added — the vision queue is bounded
+
+The queue kept the full-resolution original of every image, so the
+memory a document cost was bounded by its page count rather than by a
+limit. The queue now holds one downscaled JPEG per image and admits
+bytes atomically under `MAX_VISION_QUEUE_BYTES` (64 MB by default), and
+the caption cache is evicted least-recently-used past
+`MAX_VISION_CACHE_SIZE` (100 entries by default).
+
+### Added — `/preview` runs off the request thread
+
+It parsed a document on the event loop, so one preview blocked every
+other request. It now runs on a pool of its own, bounded by
+`PREVIEW_CONCURRENCY` (2 by default), and the number of outstanding
+previews is capped.
+
+### Added — `trovell doctor` reports on secrets
+
+It now has a panel for the secrets panel: which of the keys the
+deployment needs are set, and which are not.
+
+### Fixed — the container image set variables nothing reads
+
+It set `OLLAMA_BASE_URL`, which nothing reads (the product reads
+`EMBED_BASE_URL`), so the image's embedding endpoint was inert; and it
+set `QDRANT_HOST=qdrant` without `VECTOR_DB`, so a plain `docker run`
+used SQLite while carrying a hostname for a service that is not there.
+The image now sets `EMBED_BASE_URL` and leaves the vector store to the
+deployment, which selects it (and the host it is at) together in
+`.env.docker`.
+
+### Changed — the compose stack pins the pgvector image
+
+`pgvector/pgvector:1.0.0-pg16` instead of floating on `latest`. The tag
+decides the pgvector version and the PostgreSQL major version. Coming
+from the old image is a PostgreSQL 15 → 16 bump: remove the `pg-data`
+volume and re-ingest.
+
+### Changed — the benchmark was re-run
+
+The published numbers are measured on the 23 documents of the
+`eval_v2` corpus that carry a question set, with the harness run
+end-to-end on the current build.
+
+| | before | now |
+|---|---|---|
+| Trovell R@5 | 0.762 | **0.762** |
+| Trovell R@10 | 0.821 | **0.821** |
+| Trovell MRR | 0.598 | **0.598** |
+| Docling R@5 | 0.688 | 0.691 |
+| Unstructured R@5 | 0.622 | 0.621 |
+
+Trovell's retrieval numbers reproduce exactly. The competitors moved by
+less than the width of their own intervals. The parse times and the peak
+RSS moved by a percent or two, because they are wall-clock and memory
+measurements.
+
+**360 of the 700 questions have not been human-reviewed.** They are the
+hard, implicit and unanswerable tiers. The numbers above are provisional
+until they are, and the README and the website now say so.
+
+The cost measurement was re-run on the same corpus, and it now agrees
+with the comparison on the chunk count: 1,102 in both, from two
+different code paths. `scripts/measure_performance.py` wires the OCR
+adapter the way the service, the worker and the CLI wire it, and
+reports how many documents failed — without it, the two scanned
+documents in the corpus could not be read and the measurement described
+a product that does not ship.
+
+Every number, what it was measured on, and how it was measured are in
+[`latest_benchmarks.md`](latest_benchmarks.md).
+
+### Removed — the claim that the harness is public
+
+The README pointed at a `trovell-benchmarks` repository that does not
+exist, and at a report file that is not in the tree, to support a claim
+that the harness was public and the numbers reproducible. The harness is
+not published. The claim is gone rather than re-worded: the corpus, the
+configuration and the intervals are in this repository, and the numbers
+say what they were measured on.
+
+## [0.1.0] — 2026-12-06
+
+The first release under the new name.
+
 ### Changed — the product is now **Trovell**
 
 The product was renamed from Atrium to Trovell. The domain is
@@ -81,75 +288,5 @@ the confidence interval at R@5, and outside it at R@10.
 
 ### Fixed
 
-- The `context_rich` chunking preset stripped the section path from
-  every searchable chunk. The preset re-chunks a parent's text to make
-  its children, and that text carries no heading element, so the
-  children were written with `section_path: []` and an embedding with
-  no heading context — while the parents kept the correct path. Every
-  hit from a `context_rich` corpus therefore reported an empty
-  `section_path`, and the dense ranking lost exactly the signal the
-  preset exists to add. A child now carries the path of the parent it
-  was cut from, and its embedding carries the heading breadcrumb: on
-  the 29-document benchmark corpus the share of `context_rich` chunks
-  carrying a section path goes from 23% to 92%, and the share whose
-  embedding carries a heading breadcrumb from 28% to 97%. A corpus
-  ingested before this change keeps its empty paths until it is
-  re-ingested.
-
-- Page numbers were fabricated for every non-PDF format. The parser
-  counted a document's headings and wrote the count into the page
-  number, so a three-page document with ten headings reported "page
-  11", and a document with 10 001 headings was refused by
-  `MAX_PAGES_PER_DOCUMENT` as a 10 001-page document. A page number is
-  now reported only where the file carries a page boundary of its own
-  — PDF pages, DOCX page breaks, PPTX slides, EPUB chapters. HTML,
-  Markdown, XLSX, ODT, TXT, CSV and JSON report no page at all; their
-  headings are numbered into a new `section_index` field, which is
-  carried on the chunk, in the stored payload, and in the search
-  response next to `page_number`.
-
-  **This is a breaking change for anything that read `page_number`
-  off a non-PDF chunk.** It is now `null` for those documents, where
-  it used to carry a heading count. A corpus ingested before this
-  change keeps its old numbers until it is re-ingested.
-
 - The local store's default file name no longer orphans a corpus across
   the rename (see above).
-
-- The pgvector backend created no indexes at all: every search was a
-  sequential scan over the whole table with a full sort, and every
-  ingest deleted by scanning the whole table. It now builds an HNSW
-  vector index (cosine), a partial one for the v1 child filter, and a
-  `doc_id` index, all concurrently so the table stays readable while
-  they are built.
-
-- The pgvector backend read the stored vector dimension wrong (it
-  subtracted a 4-byte header pgvector does not add), so every startup
-  against an existing corpus aborted with a dimension mismatch. A
-  column declared as a bare `vector` — which takes any dimension — is
-  now accepted as it is.
-
-- The pgvector backend now says so, instead of failing, when the
-  server's pgvector is too old for the vector index (0.5 or newer is
-  needed).
-
-- The live pgvector tests work in a schema of their own. They used to
-  drop the `chunks` table in the server's own schema, which destroyed
-  the corpus of any server the test suite was run against.
-
-### Changed
-
-- The compose stack pins the pgvector image to
-  `pgvector/pgvector:1.0.0-pg16` instead of floating on `latest`. The
-  tag decides the pgvector version and the PostgreSQL major version.
-  Coming from the old image is a PostgreSQL 15 → 16 bump: remove the
-  `pg-data` volume and re-ingest.
-
-- The container image sets the environment variables the product
-  actually reads. It set `OLLAMA_BASE_URL`, which nothing reads (the
-  product reads `EMBED_BASE_URL`), so the image's embedding endpoint
-  was inert; and it set `QDRANT_HOST=qdrant` without `VECTOR_DB`, so a
-  plain `docker run` used SQLite while carrying a hostname for a
-  service that is not there. The image now sets `EMBED_BASE_URL` and
-  leaves the vector store to the deployment, which selects it (and the
-  host it is at) together in `.env.docker`.
