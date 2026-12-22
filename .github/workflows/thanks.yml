@@ -98,20 +98,26 @@ jobs:
             // rather than read out of the body with a regex: the body
             // mentions issues that this pull request does not close,
             // and a thank-you on an unrelated issue is noise.
-            const result = await github.graphql(`
-              query($owner: String!, $repo: String!, $number: Int!) {
-                repository(owner: $owner, name: $repo) {
-                  pullRequest(number: $number) {
-                    closingIssuesReferences(first: 10) {
-                      nodes { number }
+            let nodes = [];
+            try {
+              const result = await github.graphql(`
+                query($owner: String!, $repo: String!, $number: Int!) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequest(number: $number) {
+                      closingIssuesReferences(first: 10) {
+                        nodes { number }
+                      }
                     }
                   }
                 }
-              }
-            `, { owner, repo, number: pr.number });
-
-            const nodes =
-              result.repository.pullRequest.closingIssuesReferences.nodes;
+              `, { owner, repo, number: pr.number });
+              nodes = result.repository.pullRequest.closingIssuesReferences.nodes;
+            } catch (error) {
+              // The comment on the pull request has already been made.
+              // Failing to find the closed issues is not a reason to
+              // fail the run.
+              core.info(`could not list the closed issues: ${error.message}`);
+            }
 
             for (const issue of nodes) {
               try {

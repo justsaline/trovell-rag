@@ -151,7 +151,7 @@ omitted follows `RERANK_ENABLED`.
     {
       "rank": 1, "score": 0.78, "chunk_id": "…", "doc_id": "policy",
       "text": "…", "page_number": 3, "section_path": ["Retention"],
-      "element_type": "paragraph", "chunking_strategy": "balanced",
+      "element_type": "paragraph", "chunking_strategy": "baseline",
       "is_parent": false, "parent_id": null
     }
   ]
@@ -379,6 +379,10 @@ serve dense-only.
 The response says which of the two you got: `hybrid` is `true` when the
 sparse ranking contributed, and every hit's `score_type` reads `"rrf"`
 for a fused result and `"cosine"` for a dense-only one.
+
+**`trovell search` on the command line is dense-only.** The sparse
+ranking is reached over HTTP, not from the CLI — so the command line
+does not reproduce the 0.762 below, and its hits read `"cosine"`.
 
 The 0.762 above is that configuration. The dense ranking alone scores
 **0.671 R@5** on the same corpus with the same embedding model.

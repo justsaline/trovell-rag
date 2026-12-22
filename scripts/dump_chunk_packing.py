@@ -145,8 +145,20 @@ def main(argv: Optional[list[str]] = None) -> int:
         default="tests/parsing_fixtures/26_gov_docx/source.docx",
         help="the document the page shows",
     )
-    parser.add_argument("--target-chars", type=int, default=700)
-    parser.add_argument("--overlap-chars", type=int, default=100)
+    parser.add_argument(
+        "--target-chars",
+        type=int,
+        default=1000,
+        help="the target chunk size. The default is the `balanced` "
+             "preset's, so the diagram shows the sizes that ship.",
+    )
+    parser.add_argument(
+        "--overlap-chars",
+        type=int,
+        default=150,
+        help="the overlap between chunks. The default is the `balanced` "
+             "preset's.",
+    )
     parser.add_argument("--out", default=None, help="where to write the JSON")
     args = parser.parse_args(argv)
 
