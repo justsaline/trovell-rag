@@ -859,7 +859,6 @@ async def search(body: SearchRequest):
     try:
         query_vector = (await asyncio.to_thread(embedder.embed, [query]))[0]
     except Exception as exc:
-        log.warning("search embed failed: %s", exc)
         raise _safe_503("Embedder unavailable", exc) from exc
 
     # The lexical (BM25) half of the hybrid path. The index is built
