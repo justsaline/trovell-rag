@@ -86,7 +86,7 @@ next one. If you touch either, say which documents you checked it against.
 ## The benchmark
 
 The evaluation harness, the corpus and the results live in a separate
-repository, so that the numbers can be reproduced independently of the
+repository, so that the numbers are measured independently of the
 library. A change to the parser or the chunker invalidates the published
 numbers; say so in the pull request, and the harness has to be re-run
 before they are re-published.
