@@ -44,6 +44,32 @@ from 23% to 92%, and the share whose embedding carries a heading
 breadcrumb from 28% to 97%. A corpus ingested before this change keeps
 its empty paths until it is re-ingested.
 
+### Fixed — the pgvector backend never built its lexical index
+
+`list_chunks` read `row["payload"]`, but psycopg returns rows as tuples
+unless a row factory is set, and none was: the pool is built from a
+connection string and nothing else. The read raised `TypeError: tuple
+indices must be integers or slices`, the index builder logged "corpus
+read failed; no lexical index" and carried on with the dense ranking
+alone.
+
+So over pgvector the sparse half of the hybrid path did not exist, and
+every search answered with `score_type: "cosine"` while the same route
+over Qdrant answered `"rrf"`. The published R@5 is the hybrid number, so
+a pgvector deployment was not serving the configuration the benchmark
+measured. `POST /search` over pgvector now answers `"hybrid": true`.
+
+### Fixed — the worker reported itself unhealthy for its whole life
+
+The container image carries a healthcheck that probes the API on
+`127.0.0.1:8000`, and the worker inherits it because it is built from
+the same image. The worker has no HTTP surface, so the probe always
+failed and Docker reported the worker as `unhealthy` — on a worker that
+had just ingested a document and written its chunks. An orchestrator that
+restarts a container on a failed healthcheck would restart it for ever.
+The worker's healthcheck is now disabled; the API's covers the shared
+queue.
+
 ### Fixed — an unreachable embedder no longer fails the document
 
 The worker treated an infrastructure failure as a document failure. The
