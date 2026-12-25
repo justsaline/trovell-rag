@@ -1061,6 +1061,11 @@ class PgVectorAdapter:
 
     def list_chunks(self) -> List[Dict[str, Any]]:
         """Every chunk in the corpus, in the shared `list_chunks` shape.
+
+        A full corpus read — it exists so the lexical (BM25) index can
+        be built from the store rather than maintained alongside it.
+        It is called when the index is (re)built, not on the search
+        path.
         """
         out: List[Dict[str, Any]] = []
         with self.pool.connection() as conn:
@@ -1068,7 +1073,18 @@ class PgVectorAdapter:
                 "SELECT chunk_id, doc_id, payload FROM chunks"
             ).fetchall()
         for row in rows:
-            payload = row["payload"]
+            # psycopg returns rows as tuples unless a row factory is
+            # set, and none is: the pool is built with a connection
+            # string and nothing else. Reading `row["payload"]` raised
+            # `TypeError: tuple indices must be integers or slices`,
+            # which the caller logged as "corpus read failed; no
+            # lexical index" and carried on with the dense ranking
+            # alone. So on pgvector the lexical half of the hybrid path
+            # was never built, and every search answered with a dense
+            # ranking and `score_type: "cosine"` while the HTTP API
+            # reported the same route as hybrid elsewhere.
+            chunk_id, doc_id, raw_payload = row[0], row[1], row[2]
+            payload = raw_payload
             if not isinstance(payload, dict):
                 try:
                     payload = json.loads(payload or "{}")
@@ -1077,8 +1093,8 @@ class PgVectorAdapter:
             page_number, section_path = source_fields(payload)
             section_index = source_section_index(payload)
             out.append({
-                "chunk_id": str(row["chunk_id"]),
-                "doc_id": row["doc_id"] or "",
+                "chunk_id": str(chunk_id),
+                "doc_id": doc_id or "",
                 "text": payload.get("text", "") or "",
                 "page_number": page_number,
                 "section_index": section_index,

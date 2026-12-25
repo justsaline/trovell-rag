@@ -52,8 +52,21 @@ services:
     # mid-job leaves the job row in `running` until the stale-claim
     # sweep hands it back to the queue.
     stop_grace_period: 120s
-    # The worker has no HTTP surface, so it gets no healthcheck; the
-    # API's healthcheck covers the shared queue's liveness.
+    # The worker has no HTTP surface, so it must not run the image's
+    # healthcheck. The image carries one — `python -m trovell.healthcheck`
+    # — that probes the API on 127.0.0.1:8000, and it inherits it here
+    # because the worker is built from the same image. With nothing
+    # listening, the probe exits 1 and Docker reports the worker as
+    # `unhealthy` for the whole of its life, even while it is working:
+    # `docker compose ps` said "unhealthy" on a worker that had just
+    # ingested a document and written its chunks. An orchestrator that
+    # restarts a container on a failed healthcheck would restart it for
+    # ever.
+    #
+    # The API's healthcheck covers the shared queue's liveness, and the
+    # worker's own liveness is visible in its log.
+    healthcheck:
+      disable: true
 
   qdrant:
     image: qdrant/qdrant:latest

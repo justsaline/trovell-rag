@@ -1,5 +1,10 @@
 # Trovell
 
+[![CI](https://github.com/yash-0503/trovell-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/yash-0503/trovell-rag/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/trovell-rag.svg)](https://pypi.org/project/trovell-rag/)
+[![License](https://img.shields.io/pypi/l/trovell-rag.svg)](https://github.com/yash-0503/trovell-rag/blob/main/LICENSE)
+[![Python](https://img.shields.io/pypi/pyversions/trovell-rag.svg)](https://pypi.org/project/trovell-rag/)
+
 ![Trovell](docs/images/trovell.png)
 
 **Put a folder of PDFs, Word documents and spreadsheets somewhere, and ask it questions in plain language.**

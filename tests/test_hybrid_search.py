@@ -576,3 +576,50 @@ class TestListChunks:
         sql = conn.execute.call_args.args[0]
         assert "chunk_id" in sql
         assert "payload" in sql
+
+    def test_pgvector_reads_a_corpus_that_has_rows(self):
+        """A pgvector corpus with chunks in it is read, not just an empty one.
+
+        The empty-corpus case above passed while the shipped code was
+        broken, because it never touched a row. psycopg returns rows as
+        tuples unless a row factory is set, and none is: the pool is
+        built from a connection string and nothing else. Reading
+        `row["payload"]` raised `TypeError: tuple indices must be
+        integers or slices`, the index builder logged "corpus read
+        failed; no lexical index" and carried on with the dense ranking
+        alone — so on pgvector the lexical half of the hybrid path was
+        never built, and every search answered with `score_type:
+        "cosine"` while the same route over Qdrant answered `"rrf"`.
+
+        This is the test that would have caught it: a row, the shape
+        psycopg actually returns.
+        """
+        import json
+
+        from tests.test_adapters_realtime import _make_pg_adapter
+
+        adapter, _pool, conn, _cursor = _make_pg_adapter()
+
+        payload = {
+            "text": "the retention policy text",
+            "element_type": "paragraph",
+            "is_parent": False,
+            "parent_id": None,
+            "chunking_strategy": "baseline",
+            "source": {"page_number": 3, "section_path": ["S1"]},
+        }
+        # psycopg's default row: a tuple, in the order the SELECT lists.
+        conn.execute.return_value.fetchall.return_value = [
+            ("c0", "d1", json.dumps(payload)),
+        ]
+
+        chunks = adapter.list_chunks()
+
+        self._assert_shape(chunks)
+        assert chunks[0]["chunk_id"] == "c0"
+        assert chunks[0]["doc_id"] == "d1"
+        assert chunks[0]["text"] == "the retention policy text"
+        assert chunks[0]["page_number"] == 3
+        assert chunks[0]["section_path"] == ["S1"]
+        assert chunks[0]["element_type"] == "paragraph"
+        assert chunks[0]["chunking_strategy"] == "baseline"
